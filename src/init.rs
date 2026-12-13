@@ -525,6 +525,8 @@ mod tests {
             format_show(&zero, None).unwrap_err().to_string(),
             "max_tasks must be at least 1"
         );
+        let one: Config = toml::from_str("max_tasks = 1\n").unwrap();
+        assert!(format_show(&one, None).is_ok());
 
         let zero: Config = toml::from_str("run_minutes = 0\n").unwrap();
         assert_eq!(
