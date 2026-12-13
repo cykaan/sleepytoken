@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Markdown notes: Logseq tasks are read. A block that starts with `TODO`, `DOING`, `LATER`, `NOW` or `WAITING`, like `- TODO Write the post about the night runner`, is an open task, as a `- [ ]` box is; `DONE` and `CANCELED` blocks are closed. Before, only `- [ ]` boxes and `TODO:` lines with a colon were read, so a Logseq journal's tasks were never seen.
 - A package with a version in an idea, like `react@18.3.1` or `next@14.2.5`, is kept instead of shown as `[redacted]`: an email address is only hidden when it ends in a top-level domain of letters, like `.com` or `.io`. `team@example.com` is still redacted (#166).
 - Markdown notes: the lines of YAML front matter, the closing `---` included, are skipped. Before, a `next:` key, as in daily note templates, was listed as an idea with the closing `---` and the first line of the note glued on (#167).
 - `run --at 7pm` fails with `start time "7pm" is not HH:MM`. Before, a bad `--at` said `wake time`, the same as a bad `--until` or `wake` in the config, which still do (#165).
