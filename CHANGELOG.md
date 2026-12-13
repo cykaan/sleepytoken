@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `retry_minutes = 0` in the config fails with `retry_minutes in config must be at least 1`, in `sleepytoken run` and `sleepytoken config`, like `run_minutes = 0`. Before, `config` showed `0m retry` as if the file were fine, and an agent that hit a limit without a reset time was asked again at once, all night.
+- `retry_minutes = 0` in the config fails with `retry_minutes in config must be at least 1`, in `sleepytoken run` and `sleepytoken config`, like `run_minutes = 0`. Before, `config` showed `0m retry` as if the file were fine, and an agent that hit a limit without a reset time was asked again at once, all night (#225 by @cykaan).
 - Repositories reachable under two names, like `~/code` and `~/Code` on macOS, or through a link, are found once, so each TODO comment counts as one mention instead of two (#98).
 - `run --for 1h --until 07:00` fails with `the argument '--for <DURATION>' cannot be used with '--until <UNTIL>'`. Before, `--until` was dropped without a word and the night ran for the `--for` duration. `--for` with `wake` in the config still runs for the duration (#197 by @cykaan).
 - `run --agents codx` fails with `unknown agent 'codx' in --agents (known: claude, codex, …)` before the night starts, so a typo no longer waits out `--at` first. Before, it said `no coding agent found on PATH (looked for claude, codex, …)`, as if no agent were installed. An `--agents` list of known agents that are all missing says `no agent in --agents is on PATH` (#196 by @cykaan).
