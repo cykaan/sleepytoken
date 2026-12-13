@@ -201,6 +201,29 @@ pub fn lines_with_ideas(
     when: DateTime<Local>,
     repo: Option<PathBuf>,
 ) -> Vec<Item> {
+    ideas_in_lines(body, source, location, when, repo, true)
+}
+
+/// Like [`lines_with_ideas`] for plain text, such as Apple Notes, where
+/// `%%` and `<!--` are literal text and not comments.
+pub fn plain_lines_with_ideas(
+    body: &str,
+    source: &str,
+    location: &str,
+    when: DateTime<Local>,
+    repo: Option<PathBuf>,
+) -> Vec<Item> {
+    ideas_in_lines(body, source, location, when, repo, false)
+}
+
+fn ideas_in_lines(
+    body: &str,
+    source: &str,
+    location: &str,
+    when: DateTime<Local>,
+    repo: Option<PathBuf>,
+    comments: bool,
+) -> Vec<Item> {
     let mut out = Vec::new();
     let lines: Vec<&str> = body.lines().collect();
     let mut heading = String::new();
@@ -214,31 +237,37 @@ pub fn lines_with_ideas(
             skip_next = false;
             continue;
         }
-        let visible;
-        let line = if open_fence.is_none()
-            && (open_comment.is_some() || raw.contains("%%") || raw.contains("<!--"))
-        {
-            (visible, open_comment) = outside_comments(raw, open_comment);
-            visible.trim()
-        } else {
-            raw.trim()
-        };
+        // Front matter and fences are read from the raw line, so a `%%` or
+        // `<!--` in a YAML value or a fence's info string opens no comment.
         if front_matter {
-            if i > 0 && line == "---" {
+            if i > 0 && raw.trim() == "---" {
                 front_matter = false;
             }
             continue;
         }
-        let fence = code_fence(line);
         if let Some(open) = &open_fence {
-            if let Some((marker, "")) = fence
+            if let Some((marker, "")) = code_fence(raw.trim())
                 && marker.starts_with(open.as_str())
             {
                 open_fence = None;
             }
             continue;
         }
-        if let Some((marker, _)) = fence {
+        if open_comment.is_none()
+            && let Some((marker, _)) = code_fence(raw.trim())
+        {
+            open_fence = Some(marker.to_string());
+            continue;
+        }
+        let visible;
+        let line =
+            if comments && (open_comment.is_some() || raw.contains("%%") || raw.contains("<!--")) {
+                (visible, open_comment) = outside_comments(raw, open_comment);
+                visible.trim()
+            } else {
+                raw.trim()
+            };
+        if let Some((marker, _)) = code_fence(line) {
             open_fence = Some(marker.to_string());
             continue;
         }
@@ -284,11 +313,12 @@ pub fn lines_with_ideas(
             text.push_str(&format!("(under \"{heading}\") "));
         }
         text.push_str(unchecked.unwrap_or(line));
-        for next in lines.iter().skip(i + 1).take(2) {
+        // A comment left open on this line hides the lines after it.
+        let continues = if open_comment.is_some() { 0 } else { 2 };
+        for next in lines.iter().skip(i + 1).take(continues) {
             let next = next.trim();
             if next.is_empty()
-                || next.contains("%%")
-                || next.contains("<!--")
+                || (comments && (next.contains("%%") || next.contains("<!--")))
                 || heading_text(next).is_some()
                 || after_list_marker(next).is_some()
                 || code_fence(next).is_some()
@@ -368,6 +398,34 @@ mod tests {
             ]
         );
         assert_eq!(items[3].location, "notes.md:16");
+    }
+
+    #[test]
+    fn comment_markers_in_front_matter_fences_and_plain_text() {
+        let texts =
+            |items: Vec<Item>| -> Vec<String> { items.into_iter().map(|i| i.text).collect() };
+        // A `<!--` in a YAML value does not hide the closing `---`.
+        let body = "---\ntitle: \"HTML <!-- syntax\"\n---\n- [ ] Add export settings to the CLI\n";
+        let items = lines_with_ideas(body, "markdown", "notes.md", Local::now(), None);
+        assert_eq!(texts(items), ["Add export settings to the CLI"]);
+        // A `%%` in a fence's info string does not outlive the fence.
+        let body = "```mermaid %% label\ngraph TD\n```\nIdea: Add export settings\n";
+        let items = lines_with_ideas(body, "markdown", "notes.md", Local::now(), None);
+        assert_eq!(texts(items), ["Idea: Add export settings"]);
+        // A comment left open does not run into the task as its continuation.
+        let body = "- [ ] Write the specification <!-- hidden\nprivate continuation\n-->\n";
+        let items = lines_with_ideas(body, "markdown", "notes.md", Local::now(), None);
+        assert_eq!(texts(items), ["Write the specification"]);
+        // Plain text (Apple Notes) has no comments.
+        let body = "- [ ] Explain the <!-- opener in the guide\n- [ ] Add a 50%% discount banner\n";
+        let items = plain_lines_with_ideas(body, "Apple Notes", "n", Local::now(), None);
+        assert_eq!(
+            texts(items),
+            [
+                "Explain the <!-- opener in the guide",
+                "Add a 50%% discount banner"
+            ]
+        );
     }
 
     #[test]
