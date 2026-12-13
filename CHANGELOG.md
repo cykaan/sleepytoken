@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `sleepytoken config` marks a `picker` that names no agent, like a mistyped `picker = "codx"`, with `(unknown agent, not used)`. Before, it showed the name as if it were applied, while the night passed it over and let the usual order choose the agent that picks the work.
 - Repositories reachable under two names, like `~/code` and `~/Code` on macOS, or through a link, are found once, so each TODO comment counts as one mention instead of two (#98).
 - `run --for 1h --until 07:00` fails with `the argument '--for <DURATION>' cannot be used with '--until <UNTIL>'`. Before, `--until` was dropped without a word and the night ran for the `--for` duration. `--for` with `wake` in the config still runs for the duration (#197 by @cykaan).
 - `run --agents codx` fails with `unknown agent 'codx' in --agents (known: claude, codex, …)` before the night starts, so a typo no longer waits out `--at` first. Before, it said `no coding agent found on PATH (looked for claude, codex, …)`, as if no agent were installed. An `--agents` list of known agents that are all missing says `no agent in --agents is on PATH` (#196 by @cykaan).
