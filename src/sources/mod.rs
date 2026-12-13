@@ -238,7 +238,12 @@ pub fn lines_with_ideas(
         }
         let item = after_list_marker(line);
         let unchecked = item
-            .and_then(|rest| rest.strip_prefix("[ ]").or_else(|| logseq_open_task(rest)))
+            .and_then(|rest| {
+                // A short Logseq task is left to the line rules below, so it
+                // still counts under a heading like `# TODO`, as before.
+                rest.strip_prefix("[ ]")
+                    .or_else(|| logseq_open_task(rest).filter(|t| t.trim().len() >= 8))
+            })
             .map(str::trim);
         // `[-]` is a cancelled task (Obsidian): closed, like a checked box (#94). Logseq's `DONE`
         // and `CANCELED` blocks are closed the same way.
@@ -354,6 +359,16 @@ mod tests {
             ]
         );
         assert_eq!(items[0].weight, 3.0);
+        // Under an idea heading, a short task is listed as the line it was.
+        let items = lines_with_ideas(
+            "# TODO\n- TODO Fix bug\n",
+            "markdown",
+            "n.md",
+            Local::now(),
+            None,
+        );
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].text, "(under \"TODO\") - TODO Fix bug");
     }
 
     #[test]
