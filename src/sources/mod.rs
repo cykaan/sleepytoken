@@ -164,6 +164,36 @@ fn after_list_marker(line: &str) -> Option<&str> {
     rest.starts_with([' ', '\t']).then(|| rest.trim_start())
 }
 
+/// The text of `line` outside comments, and the comment still open at its end: Obsidian's
+/// `%% ... %%` and HTML's `<!-- ... -->`, which may span lines. `open` is the closing mark of a
+/// comment left open by an earlier line. Nothing in a comment is shown in the note, so nothing in
+/// it is an idea.
+fn outside_comments(line: &str, mut open: Option<&'static str>) -> (String, Option<&'static str>) {
+    let mut out = String::new();
+    let mut rest = line;
+    loop {
+        if let Some(close) = open {
+            let Some(end) = rest.find(close) else {
+                return (out, open);
+            };
+            rest = &rest[end + close.len()..];
+            open = None;
+            continue;
+        }
+        let first = [("%%", "%%"), ("<!--", "-->")]
+            .into_iter()
+            .filter_map(|(start, close)| rest.find(start).map(|at| (at, start, close)))
+            .min_by_key(|&(at, ..)| at);
+        let Some((at, start, close)) = first else {
+            out.push_str(rest);
+            return (out, None);
+        };
+        out.push_str(&rest[..at]);
+        rest = &rest[at + start.len()..];
+        open = Some(close);
+    }
+}
+
 pub fn lines_with_ideas(
     body: &str,
     source: &str,
@@ -174,7 +204,8 @@ pub fn lines_with_ideas(
     let mut out = Vec::new();
     let lines: Vec<&str> = body.lines().collect();
     let mut heading = String::new();
-    let mut open_fence = None;
+    let mut open_fence: Option<String> = None;
+    let mut open_comment = None;
     let mut skip_next = false;
     let mut front_matter = lines.first().is_some_and(|l| l.trim() == "---")
         && lines.iter().skip(1).any(|l| l.trim() == "---");
@@ -183,7 +214,15 @@ pub fn lines_with_ideas(
             skip_next = false;
             continue;
         }
-        let line = raw.trim();
+        let visible;
+        let line = if open_fence.is_none()
+            && (open_comment.is_some() || raw.contains("%%") || raw.contains("<!--"))
+        {
+            (visible, open_comment) = outside_comments(raw, open_comment);
+            visible.trim()
+        } else {
+            raw.trim()
+        };
         if front_matter {
             if i > 0 && line == "---" {
                 front_matter = false;
@@ -191,16 +230,16 @@ pub fn lines_with_ideas(
             continue;
         }
         let fence = code_fence(line);
-        if let Some(open) = open_fence {
+        if let Some(open) = &open_fence {
             if let Some((marker, "")) = fence
-                && marker.starts_with(open)
+                && marker.starts_with(open.as_str())
             {
                 open_fence = None;
             }
             continue;
         }
         if let Some((marker, _)) = fence {
-            open_fence = Some(marker);
+            open_fence = Some(marker.to_string());
             continue;
         }
         if line.is_empty() {
@@ -248,6 +287,8 @@ pub fn lines_with_ideas(
         for next in lines.iter().skip(i + 1).take(2) {
             let next = next.trim();
             if next.is_empty()
+                || next.contains("%%")
+                || next.contains("<!--")
                 || heading_text(next).is_some()
                 || after_list_marker(next).is_some()
                 || code_fence(next).is_some()
@@ -310,6 +351,23 @@ mod tests {
         assert_eq!(after_list_marker("12. next"), Some("next"));
         assert_eq!(after_list_marker("---"), None);
         assert_eq!(after_list_marker("2026.12 was a year"), None);
+    }
+
+    #[test]
+    fn comments_hide_their_lines() {
+        let body = "- [ ] Add a weekly digest of finished tasks\n%%\n- [ ] Port the whole app to Electron\nIdea: a cloud sync service\n%%\n<!--\n- [ ] Rewrite the notes parser in Go\n-->\n<!-- - [ ] An old task left in a one-line comment -->\n- [ ] Build a tiny menu bar token meter %% maybe as a widget %%\n- [ ] Record the demo video at night <!-- for the README\n- [ ] still in the comment -->\n```mermaid\n%% a mermaid comment, not an Obsidian one\n```\nIdea: a print layout for the report\n";
+        let items = lines_with_ideas(body, "markdown", "notes.md", Local::now(), None);
+        let texts: Vec<_> = items.iter().map(|item| item.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Add a weekly digest of finished tasks",
+                "Build a tiny menu bar token meter",
+                "Record the demo video at night",
+                "Idea: a print layout for the report",
+            ]
+        );
+        assert_eq!(items[3].location, "notes.md:16");
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Markdown notes: lines inside an Obsidian comment (`%% ... %%`) or an HTML comment (`<!-- ... -->`), on one line or across several, are skipped, as neither is shown in the note. Before, a `- [ ]` box or an `Idea:` line in a comment block was listed as an idea, with the closing `%%` glued on. A `%%` inside a fenced block, like a Mermaid comment, still opens nothing.
 - A package with a version in an idea, like `react@18.3.1` or `next@14.2.5`, is kept instead of shown as `[redacted]`: an email address is only hidden when it ends in a top-level domain of letters, like `.com` or `.io`. `team@example.com` is still redacted (#166).
 - Markdown notes: the lines of YAML front matter, the closing `---` included, are skipped. Before, a `next:` key, as in daily note templates, was listed as an idea with the closing `---` and the first line of the note glued on (#167).
 - `run --at 7pm` fails with `start time "7pm" is not HH:MM`. Before, a bad `--at` said `wake time`, the same as a bad `--until` or `wake` in the config, which still do (#165).
