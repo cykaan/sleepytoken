@@ -91,7 +91,8 @@ const BUILTINS: &[Builtin] = &[
             r"(?i)(?:quota (?:limit|reached)|out of quota|insufficient quota)",
             r"(?i)RESOURCE_EXHAUSTED",
         ],
-        sessions: &[("~/.gemini/tmp", &["json"], Some("/chats/"))],
+        // `.jsonl` since Gemini CLI writes one record per line; `.json` before that.
+        sessions: &[("~/.gemini/tmp", &["json", "jsonl"], Some("/chats/"))],
         usage: UsageKind::Gemini,
     },
     Builtin {
@@ -176,7 +177,12 @@ const BUILTINS: &[Builtin] = &[
         name: "qwen",
         command: &["qwen", "--yolo", "{prompt}"],
         limits: &[r"(?i)(?:quota (?:limit|reached)|out of quota|insufficient quota)"],
-        sessions: &[("~/.qwen/tmp", &["json"], Some("/chats/"))],
+        // Current Qwen Code writes `projects/<project>/chats/<session>.jsonl`; older versions
+        // wrote `tmp/<hash>/chats/*.json`, as Gemini CLI did.
+        sessions: &[
+            ("~/.qwen/projects", &["jsonl"], Some("/chats/")),
+            ("~/.qwen/tmp", &["json"], Some("/chats/")),
+        ],
         usage: UsageKind::None,
     },
     Builtin {
@@ -299,7 +305,7 @@ pub fn all(cfg: &Config) -> Vec<Agent> {
 fn command_path(bin: &str) -> Option<PathBuf> {
     if bin.starts_with("~/") {
         let path = util::expand(bin);
-        return path.is_file().then_some(path);
+        return (path.is_file() && util::is_executable(&path)).then_some(path);
     }
     if Path::new(bin).components().count() > 1 {
         return command_path_in(bin, &std::env::current_dir().ok()?);
@@ -311,7 +317,7 @@ fn command_path(bin: &str) -> Option<PathBuf> {
 /// absolute: the run starts in the task folder, so a relative path would name another file there.
 fn command_path_in(bin: &str, base: &Path) -> Option<PathBuf> {
     let path = std::path::absolute(base.join(bin)).ok()?;
-    path.is_file().then_some(path)
+    (path.is_file() && util::is_executable(&path)).then_some(path)
 }
 
 fn apply(agent: &mut Agent, over: &AgentOverride) {
@@ -367,6 +373,17 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         std::fs::create_dir(tmp.path().join("bin")).unwrap();
         std::fs::write(tmp.path().join("bin/x"), "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(tmp.path().join("bin/plain"), "").unwrap();
+            assert!(command_path_in("./bin/plain", tmp.path()).is_none());
+            std::fs::set_permissions(
+                tmp.path().join("bin/x"),
+                std::fs::Permissions::from_mode(0o755),
+            )
+            .unwrap();
+        }
         let found = command_path_in("./bin/x", tmp.path()).unwrap();
         assert!(found.is_absolute());
         assert_eq!(found, tmp.path().join("bin/x"));
