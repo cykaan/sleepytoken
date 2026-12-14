@@ -169,6 +169,31 @@ fn latest_night(cfg: &config::Config, given: Option<PathBuf>) -> Result<PathBuf>
     nights.pop().context("no night has run yet")
 }
 
+fn pin_text(text: Vec<String>) -> Result<String> {
+    let text = text.join(" ");
+    if text.trim().is_empty() {
+        bail!("nothing to pin");
+    }
+    if let Some(folder) = text.trim().strip_prefix("continue ") {
+        let dir = util::expand(folder.trim());
+        if !dir.join("TASK.md").is_file() {
+            bail!(
+                "no task to continue at {} (it has no TASK.md)",
+                dir.display()
+            );
+        }
+        if dir.is_relative() {
+            let dir = std::env::current_dir()?.join(dir);
+            let folder = dir.to_str().context("task path is not valid UTF-8")?;
+            if folder.contains(['\n', '\r']) {
+                bail!("task path contains a line break");
+            }
+            return Ok(format!("continue {folder}"));
+        }
+    }
+    Ok(text)
+}
+
 fn real_main(cli: Cli) -> Result<()> {
     if let Cmd::Init { yes, force } = cli.command {
         let path = init::default_config_path(cli.config.as_deref());
@@ -195,6 +220,7 @@ fn real_main(cli: Cli) -> Result<()> {
             {
                 bail!("--reserve must be between 0 and 100");
             }
+            cfg.check_days()?;
             if run_minutes.is_none() && cfg.run_minutes == Some(0) {
                 bail!("run_minutes in config must be at least 1");
             }
@@ -230,6 +256,7 @@ fn real_main(cli: Cli) -> Result<()> {
             night::run(&cfg, opts)
         }
         Cmd::Ideas { limit, json } => {
+            cfg.check_days()?;
             let every = agents::all(&cfg);
             let (items, reports) = sources::collect(&cfg, &every);
             let done_texts: Vec<String> = tasks::load_history()
@@ -329,26 +356,24 @@ fn real_main(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Pin { text } => {
-            let text = text.join(" ");
-            if text.trim().is_empty() {
-                bail!("nothing to pin");
-            }
-            if let Some(folder) = text.trim().strip_prefix("continue ") {
-                let dir = util::expand(folder.trim());
-                if !dir.join("TASK.md").is_file() {
-                    bail!(
-                        "no task to continue at {} (it has no TASK.md)",
-                        dir.display()
-                    );
-                }
-            }
+            let text = pin_text(text)?;
             let path = night::queue_path();
+            // The same thing pinned twice would run as two tasks tonight.
+            let line = text.replace('\n', " ");
+            let queued = std::fs::read_to_string(&path).unwrap_or_default();
+            if tasks::queue_items(&queued)
+                .iter()
+                .any(|item| item == line.trim())
+            {
+                ui::ok(&format!("already pinned for tonight: {}", line.trim()));
+                return Ok(());
+            }
             std::fs::create_dir_all(path.parent().unwrap_or(&util::state_dir()))?;
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&path)?;
-            writeln!(f, "- {}", text.replace('\n', " "))?;
+            writeln!(f, "- {line}")?;
             ui::ok(&format!("pinned for tonight: {text}"));
             Ok(())
         }
