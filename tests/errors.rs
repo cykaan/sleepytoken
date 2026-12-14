@@ -105,11 +105,25 @@ fn ideas_limit_zero_is_refused() {
 #[test]
 fn reserve_takes_a_percent_sign() {
     let tmp = tempfile::tempdir().unwrap();
+    // A stand-in agent, so the dry run does not depend on one being installed (CI has none).
+    let agent = if cfg!(windows) {
+        r#"["cmd", "/C", "echo", "{prompt}"]"#
+    } else {
+        r#"["sh", "-c", "true", "{prompt}"]"#
+    };
+    let config = tmp.path().join("config.toml");
+    std::fs::write(
+        &config,
+        format!("[sources]\nonly = [\"markdown\"]\n[agents.fake]\ncommand = {agent}\n"),
+    )
+    .unwrap();
     let run = |value: &str| {
         Command::new(env!("CARGO_BIN_EXE_sleepytoken"))
             .env("SLEEPYTOKEN_HOME", tmp.path().join("state"))
             .env("HOME", tmp.path())
             .env("NO_COLOR", "1")
+            .arg("--config")
+            .arg(&config)
             .args(["run", "--dry-run", "--for", "1m", "--reserve", value])
             .output()
             .unwrap()
