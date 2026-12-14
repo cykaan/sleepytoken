@@ -32,11 +32,13 @@ pub fn tilde(path: &Path) -> String {
 /// [`tilde`], quoted for a shell when it needs it, so a command built with it can be pasted as
 /// is: `~/'My Projects/app'`. The `~/` stays outside the quotes, where the shell expands it.
 pub fn shell_path(path: &Path) -> String {
-    let short = tilde(path);
-    // `~` alone needs no quotes, and quoted it would not expand.
-    if short == "~" {
-        return short;
+    // The home folder alone is `~`, which needs no quotes and quoted would not expand. A folder
+    // that is really named `~` is not the home folder and keeps its quotes.
+    let home = home();
+    if !home.as_os_str().is_empty() && path == home {
+        return "~".into();
     }
+    let short = tilde(path);
     let plain = |c: char| {
         c.is_ascii_alphanumeric() || "/._-+@%,:=".contains(c) || (cfg!(windows) && c == '\\')
     };
@@ -574,6 +576,7 @@ mod tests {
         assert_eq!(tilde(&home), "~");
         assert_eq!(shell_path(&home), "~");
         assert_eq!(expand(&tilde(&home)), home);
+        assert_eq!(shell_path(Path::new("~")), "'~'");
         assert_eq!(
             shell_path(&home.join("My Projects/app")),
             "~/'My Projects/app'"
