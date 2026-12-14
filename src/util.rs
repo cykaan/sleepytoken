@@ -302,14 +302,16 @@ fn ascii_fold(ch: char) -> Option<&'static str> {
         'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
         'ĥ' | 'ħ' => "h",
         'í' | 'ì' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
+        'ĳ' => "ij",
         'ĵ' => "j",
-        'ķ' => "k",
+        'ķ' | 'ĸ' => "k",
         'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
-        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+        'ñ' | 'ń' | 'ņ' | 'ň' | 'ŉ' => "n",
+        'ŋ' => "ng",
         'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
         'œ' => "oe",
         'ŕ' | 'ŗ' | 'ř' => "r",
-        'ś' | 'ŝ' | 'ş' | 'š' => "s",
+        'ś' | 'ŝ' | 'ş' | 'š' | 'ſ' => "s",
         'ß' => "ss",
         'ţ' | 'ť' | 'ŧ' => "t",
         'þ' => "th",
@@ -494,6 +496,14 @@ mod tests {
         assert_eq!(slug("Přidat úložiště"), "pridat-uloziste");
         assert_eq!(slug("Őrült ŰRLAP"), "orult-urlap");
         assert_eq!(slug("Œuvre Þing"), "oeuvre-thing");
+        assert_eq!(slug("ĳsselmeer Ĳssel"), "ijsselmeer-ijssel");
+        assert_eq!(slug("Ŋoŋo kĸ ŉ ſ"), "ngongo-kk-n-s");
+        // Every letter of Latin-1 and Latin Extended-A has a fold.
+        for ch in
+            ('\u{c0}'..='\u{17f}').filter(|c| c.is_alphabetic() && *c != '\u{f7}' && *c != '\u{d7}')
+        {
+            assert!(ascii_fold(ch).is_some(), "{ch} (U+{:04X})", ch as u32);
+        }
         assert_eq!(slug("修复登录"), "task");
         assert_eq!(
             slug(&format!("{}ß", "x".repeat(39))),
