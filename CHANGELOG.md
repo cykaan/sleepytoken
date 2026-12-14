@@ -48,7 +48,7 @@
 - `sleepytoken init` names a notes folder once when two spellings lead to it, like `~/notes` and `~/Notes` on macOS, or a link: `# Found notes in ~/notes:`. Before, it listed `~/notes, ~/Notes`, in its output and in the comment of the starter config (#216, #241 by @qinghuanandejiangshi).
 - `run --for` takes long unit names, like `--for 2hours`, `--for 90mins` or `--for 1hour30mins`, as limit messages do: `sec`, `second`, `min`, `minute`, `hr`, `hour` and `day`, with or without an `s`. Before, only `s`, `m`, `min`, `h` and `d` were known, so `--for 2hours` was refused while `--for 90min` worked (#221, #240 by @openagents-bot).
 - `reserve_percent` under `[agents.<name>]` must be between 0 and 100, like `--reserve`: `sleepytoken run` and `sleepytoken config` fail with `[agents.codex] reserve_percent must be between 0 and 100 (got 101)`. Before, `config` showed `reserve 101%`, and at night an agent that reports its budget left was always held back for the morning, so it never ran. `save_at_percent` is checked the same way (#214, #226 by @cykaan).
-- A GitHub issue is tied to your clone of its repository when the clone's folder has another name, like `~/code/api-server` for `foo/api`: the clone whose remote is `foo/api` is used. Before, only a folder named `api` was looked for, so a fix for the issue could not run in the clone and became a build in a folder of its own.
+- A GitHub issue is tied to your clone of its repository when the clone's folder has another name, like `~/code/api-server` for `foo/api`: the clone whose remote is `foo/api` is used. Before, only a folder named `api` was looked for, so a fix for the issue could not run in the clone and became a build in a folder of its own (#297 by @cykaan).
 
 ## 1.1.0 (2026-12-14)
 
