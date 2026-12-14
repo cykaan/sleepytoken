@@ -38,15 +38,36 @@ fn strip_marks(line: &str) -> String {
         .to_string()
 }
 
+/// Where the bracket that ends `text` opens, matching nested brackets: `(` in `a? (b (c))`.
+fn closing_bracket_start(text: &str) -> Option<usize> {
+    if !text.ends_with(')') {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices().rev() {
+        match c {
+            ')' => depth += 1,
+            '(' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn question_text(line: &str) -> Option<String> {
     let mut t = strip_marks(line);
-    // `1. Which stack? (decides the rest)`: a note in brackets after the question mark.
+    // `1. Which stack? (decides the rest)`: a note in brackets after the question mark. The
+    // note is the whole bracket that closes the line, nested brackets included.
     if !t.ends_with('?')
-        && t.ends_with(')')
-        && let Some(end) = t.rfind("? (")
+        && let Some(open) = closing_bracket_start(&t)
+        && t[..open].trim_end().ends_with('?')
     {
-        t.truncate(end + 1);
-        t = strip_marks(&t);
+        t = strip_marks(t[..open].trim_end());
     }
     if !t.ends_with('?') {
         return None;
@@ -90,10 +111,12 @@ pub(crate) fn guesses(grill: &str) -> Vec<(Option<String>, String)> {
         if fence {
             continue;
         }
-        if let Some(q) = question_text(line) {
-            question = Some(q);
-        } else if let Some(note) = guess_note(line) {
+        // A `Source:` line can end in a question of its own (`Source: guess, which stack?`):
+        // it is still the source of the answer above, not the next question.
+        if let Some(note) = guess_note(line) {
             found.push((question.clone(), note));
+        } else if let Some(q) = question_text(line) {
+            question = Some(q);
         }
     }
     found
@@ -385,6 +408,17 @@ mod tests {
             question_text("Rust, like your other tools (see notes)."),
             None
         );
+        // The note is the whole closing bracket; a `?` inside it does not start it.
+        assert_eq!(
+            question_text("1. Which stack? (Rust or Go? (choose one))").as_deref(),
+            Some("Which stack?")
+        );
+        assert_eq!(question_text("Probably Rust (or Go? (unsure))"), None);
+        // A source line that ends in a question is still the guess of the question above.
+        let grill = "1. Which stack?\nRust.\nSource: guess, which stack? (ask the user)\n";
+        let found = guesses(grill);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0.as_deref(), Some("Which stack?"));
     }
 
     #[test]
