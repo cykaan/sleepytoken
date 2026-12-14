@@ -169,6 +169,18 @@ fn latest_night(cfg: &config::Config, given: Option<PathBuf>) -> Result<PathBuf>
     nights.pop().context("no night has run yet")
 }
 
+/// `--agents claude, codex` and `--agents claude,codex,` name the same two agents as
+/// `--agents claude,codex`. A list with no name in it is kept, so it is reported as unknown.
+fn agent_names(names: Vec<String>) -> Vec<String> {
+    let trimmed: Vec<String> = names
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+        .map(String::from)
+        .collect();
+    if trimmed.is_empty() { names } else { trimmed }
+}
+
 fn pin_text(text: Vec<String>) -> Result<String> {
     let text = text.join(" ");
     if text.trim().is_empty() {
@@ -221,6 +233,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 bail!("--reserve must be between 0 and 100");
             }
             cfg.check_days()?;
+            cfg.check_out()?;
             if run_minutes.is_none() && cfg.run_minutes == Some(0) {
                 bail!("run_minutes in config must be at least 1");
             }
@@ -242,7 +255,7 @@ fn real_main(cli: Cli) -> Result<()> {
             let opts = night::Options {
                 prompt,
                 schedule: sched,
-                only_agents: agents,
+                only_agents: agents.map(agent_names),
                 reserve_override: reserve,
                 dry_run,
                 out: out
@@ -257,6 +270,7 @@ fn real_main(cli: Cli) -> Result<()> {
         }
         Cmd::Ideas { limit, json } => {
             cfg.check_days()?;
+            cfg.check_out()?;
             let every = agents::all(&cfg);
             let (items, reports) = sources::collect(&cfg, &every);
             let done_texts: Vec<String> = tasks::load_history()
@@ -358,12 +372,22 @@ fn real_main(cli: Cli) -> Result<()> {
         Cmd::Pin { text } => {
             let text = pin_text(text)?;
             let path = night::queue_path();
+            // The same thing pinned twice would run as two tasks tonight.
+            let line = text.replace('\n', " ");
+            let queued = std::fs::read_to_string(&path).unwrap_or_default();
+            if tasks::queue_items(&queued)
+                .iter()
+                .any(|item| item == line.trim())
+            {
+                ui::ok(&format!("already pinned for tonight: {}", line.trim()));
+                return Ok(());
+            }
             std::fs::create_dir_all(path.parent().unwrap_or(&util::state_dir()))?;
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open(&path)?;
-            writeln!(f, "- {}", text.replace('\n', " "))?;
+            writeln!(f, "- {line}")?;
             ui::ok(&format!("pinned for tonight: {text}"));
             Ok(())
         }

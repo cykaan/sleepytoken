@@ -559,6 +559,48 @@ fn the_out_flag_expands_a_tilde_like_the_config_key() {
     );
 }
 
+/// A picker run that gives no list is logged in words: `could not pick: the reply had no JSON
+/// list`, not the outcome's Rust name, `Failed("...")`.
+#[cfg(unix)]
+#[test]
+fn a_picker_reply_without_a_list_is_logged_in_words() {
+    let (_tmp, root, config) = setup();
+    let chatty = root.join("chatty.sh");
+    std::fs::write(
+        &chatty,
+        "#!/bin/sh\ncase \"$1\" in\n  *\"choosing work\"*) echo \"I would rather not pick tonight.\" ;;\n  *) printf '# Done\\n' > DONE.md ;;\nesac\n",
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(
+        &config,
+        format!("{text}[agents.chatty]\ncommand = {}\n", agent_cmd(&chatty)),
+    )
+    .unwrap();
+    let out_dir = root.join("nights");
+    let out = sleepytoken(&root, &config)
+        .args([
+            "run",
+            "--for",
+            "2m",
+            "--agents",
+            "chatty",
+            "--max-tasks",
+            "1",
+            "--out",
+        ])
+        .arg(&out_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}");
+    assert!(
+        stdout.contains("could not pick: the reply had no JSON list"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Failed("), "{stdout}");
+}
+
 /// A limit that lifts days later is logged with its day: `back at Thu 14:30`, not a bare
 /// `14:30` that reads as later tonight.
 #[cfg(unix)]

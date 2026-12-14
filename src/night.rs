@@ -100,6 +100,17 @@ fn reserve_hit(agent: &Agent, usage: &Usage) -> Option<(f64, f64)> {
 
 pub use crate::tasks::{queue_path, take_queue};
 
+/// Why a picker run gave no list, in words for the night's log: not `Failed("...")`.
+fn pick_failure(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Failed(msg) => msg.clone(),
+        Outcome::Timeout(at) => format!("still running at {}, stopped it", at.format("%H:%M")),
+        Outcome::Reserved => "it reached its morning budget reserve".into(),
+        Outcome::Limit(_) => "it hit its usage limit".into(),
+        Outcome::Ok => "it gave no list".into(),
+    }
+}
+
 /// When a limit lifts, for the night's log: a clock time on the same day, and with its day
 /// otherwise, so a weekly window that resets on Wednesday reads `Wed 09:00`, not `09:00`.
 fn clock(at: DateTime<Local>, now: DateTime<Local>) -> String {
@@ -389,7 +400,7 @@ pub fn run(cfg: &Config, opts: Options) -> Result<()> {
                         "fail",
                         &states[i].agent.name,
                         "",
-                        &format!("could not pick: {other:?}"),
+                        &format!("could not pick: {}", pick_failure(&other)),
                     );
                 }
             }
