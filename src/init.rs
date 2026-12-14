@@ -288,6 +288,7 @@ pub fn format_show(cfg: &Config, explicit: Option<&Path>) -> Result<String> {
     let wake = cfg.wake.as_deref().unwrap_or("08:00");
     validate_wake(wake)?;
     cfg.check_days()?;
+    cfg.check_out()?;
     // `run` fails on this before the night (#147); say so here too instead of `budget 0 tasks`.
     if cfg.max_tasks == Some(0) {
         bail!("max_tasks must be at least 1");
@@ -434,8 +435,12 @@ pub fn format_show(cfg: &Config, explicit: Option<&Path>) -> Result<String> {
             if let Some(r) = over.reserve_percent {
                 notes.push(format!("reserve {r}%"));
             }
-            if over.command.is_some() {
-                notes.push("custom command".to_string());
+            match over.command.as_deref() {
+                Some([]) if agents::is_builtin(name) => {
+                    notes.push("empty command, the default is used".to_string());
+                }
+                Some([]) | None => {}
+                Some(_) => notes.push("custom command".to_string()),
             }
             if let Some(sessions) = &over.sessions
                 && !sessions.is_empty()
@@ -720,6 +725,8 @@ reserve_percent = 10
 reserve_percent = 10
 [agents.empty]
 command = []
+[agents.codex]
+command = []
 [agents.my-agent]
 command = ["my-agent", "--prompt", "{prompt}"]
 "#,
@@ -740,8 +747,15 @@ command = ["my-agent", "--prompt", "{prompt}"]
             line("mine").ends_with("reserve 10% (unknown agent, no command)"),
             "{out}"
         );
+        // An empty command is no custom command: a custom agent has nothing to run, and a
+        // built-in one keeps its own.
+        assert_eq!(
+            line("empty").trim(),
+            "empty    (unknown agent, no command)",
+            "{out}"
+        );
         assert!(
-            line("empty").ends_with("(unknown agent, no command)"),
+            line("codex").ends_with("empty command, the default is used"),
             "{out}"
         );
         assert!(line("gemini").ends_with("reserve 10%"), "{out}");
