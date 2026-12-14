@@ -104,7 +104,10 @@ fn pin_continue_resolves_relative_task_folder() {
     let queue = std::fs::read_to_string(home.join("queue.md")).unwrap();
     let queued_task = std::path::Path::new(queue.trim().strip_prefix("- continue ").unwrap());
     assert!(queued_task.is_absolute(), "queued task: {queue}");
-    assert_eq!(queued_task, task);
+    assert_eq!(
+        queued_task.canonicalize().unwrap(),
+        task.canonicalize().unwrap()
+    );
     assert_eq!(
         std::fs::read_to_string(queued_task.join("TASK.md")).unwrap(),
         task_md
@@ -185,5 +188,27 @@ fn pin_blank_text_keeps_existing_queue() {
     assert_eq!(
         std::fs::read(home.join("queue.md")).unwrap(),
         before.as_bytes()
+    );
+}
+
+/// Pinning the same thing again queues it once: two lines would run it as two tasks tonight.
+#[test]
+fn pinning_the_same_text_twice_queues_it_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("state");
+    let first = run(&home, &["pin", "Write the release notes for the beta"]);
+    assert_eq!(first.status.code(), Some(0));
+    let again = run(&home, &["pin", "Write the release notes", "for the beta"]);
+    assert_eq!(again.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&again.stdout);
+    assert!(
+        stdout.contains("already pinned for tonight: Write the release notes for the beta"),
+        "stdout: {stdout}"
+    );
+    let other = run(&home, &["pin", "Build a tiny menu bar token meter"]);
+    assert_eq!(other.status.code(), Some(0));
+    assert_eq!(
+        std::fs::read_to_string(home.join("queue.md")).unwrap(),
+        "- Write the release notes for the beta\n- Build a tiny menu bar token meter\n"
     );
 }
