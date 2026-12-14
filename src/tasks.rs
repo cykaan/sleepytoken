@@ -176,16 +176,19 @@ pub fn pinned(text: &str, why: &str, night: &Path, taken: &[Task]) -> Task {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            // A fix runs in a git worktree on its own branch: keep both, so the report still
+            // names the branch and how to keep or discard it.
+            let (repo, branch) = worktree_branch(&dir).unzip();
             return Task {
                 slug: unique_slug(&base, taken),
                 title,
                 kind,
                 why: why.into(),
                 brief: String::new(),
-                repo: None,
+                repo,
                 from: vec![util::tilde(&dir)],
                 dir,
-                branch: None,
+                branch,
                 status: Status::Pending,
                 agents: Vec::new(),
                 last_agent: None,
@@ -223,6 +226,22 @@ pub fn pinned(text: &str, why: &str, night: &Path, taken: &[Task]) -> Task {
     }
 }
 
+/// The repository and branch of a linked git worktree at `dir`, as `prepare` makes for a fix.
+fn worktree_branch(dir: &Path) -> Option<(PathBuf, String)> {
+    if !dir.join(".git").is_file() {
+        return None;
+    }
+    let out = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|o| o.ok)?;
+    let branch = out.stdout.trim();
+    if branch.is_empty() || branch == "HEAD" {
+        return None;
+    }
+    let common = git_dir(dir)?;
+    let repo = std::fs::canonicalize(&common).unwrap_or(common);
+    let repo = repo.parent()?.to_path_buf();
+    Some((repo, branch.to_string()))
+}
+
 fn unique_slug(base: &str, taken: &[Task]) -> String {
     let mut slug = base.to_string();
     let mut n = 2;
@@ -254,7 +273,8 @@ fn unique_branch(repo: &Path, base: &str) -> String {
 }
 
 pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
-    if let (true, Some(repo)) = (task.kind == "fix", task.repo.clone()) {
+    // A continued fix is already in its worktree, on its branch.
+    if let (true, None, Some(repo)) = (task.kind == "fix", &task.branch, task.repo.clone()) {
         let base = format!("sleepytoken/{date}-{}", task.slug);
         let branch = unique_branch(&repo, &base);
         let out = util::run_capture(
@@ -722,5 +742,47 @@ mod tests {
             t2.branch.as_deref(),
             Some("sleepytoken/2026-12-09-fix-bug-2")
         );
+    }
+
+    #[test]
+    fn continuing_a_fix_keeps_its_repo_and_branch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        assert!(git(&repo, &["init", "-q"]).is_some_and(|o| o.ok));
+        std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+        assert!(git(&repo, &["add", "-A"]).is_some_and(|o| o.ok));
+        assert!(git(&repo, &["commit", "-q", "-m", "init"]).is_some_and(|o| o.ok));
+
+        let night1 = tmp.path().join("2026-12-09");
+        let mut t1 = pinned("Fix bug", "", &night1, &[]);
+        t1.kind = "fix".into();
+        t1.repo = Some(repo.clone());
+        prepare(&mut t1, "2026-12-09").unwrap();
+        let branch = t1.branch.clone().unwrap();
+
+        let night2 = tmp.path().join("2026-12-10");
+        let text = format!("continue {}", t1.dir.display());
+        let mut t2 = pinned(&text, "", &night2, &[]);
+        assert_eq!(t2.kind, "fix");
+        assert_eq!(t2.branch.as_deref(), Some(branch.as_str()));
+        assert_eq!(
+            t2.repo
+                .as_deref()
+                .map(|r| std::fs::canonicalize(r).unwrap()),
+            Some(std::fs::canonicalize(&repo).unwrap())
+        );
+        // `prepare` leaves the worktree as it is instead of making a second one.
+        prepare(&mut t2, "2026-12-10").unwrap();
+        assert_eq!(t2.kind, "fix");
+        assert_eq!(t2.branch.as_deref(), Some(branch.as_str()));
+        assert_eq!(t2.dir, t1.dir);
+
+        // A continued build, with no worktree, still has neither.
+        let mut b1 = pinned("Build a thing", "", &night1, &[]);
+        prepare(&mut b1, "2026-12-09").unwrap();
+        let text = format!("continue {}", b1.dir.display());
+        let b2 = pinned(&text, "", &night2, &[]);
+        assert_eq!((b2.repo, b2.branch), (None, None));
     }
 }
