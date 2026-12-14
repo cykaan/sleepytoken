@@ -236,9 +236,17 @@ fn worktree_branch(dir: &Path) -> Option<(PathBuf, String)> {
     if branch.is_empty() || branch == "HEAD" {
         return None;
     }
+    // An ordinary repository keeps its git directory as `<repo>/.git`. One made with
+    // `git init --separate-git-dir` keeps it elsewhere and does not record where the project
+    // is, so the git directory itself is used: `git -C` there runs the report's log,
+    // worktree remove and branch -D commands just the same.
     let common = git_dir(dir)?;
-    let repo = std::fs::canonicalize(&common).unwrap_or(common);
-    let repo = repo.parent()?.to_path_buf();
+    let common = std::fs::canonicalize(&common).unwrap_or(common);
+    let repo = if common.file_name().is_some_and(|n| n == ".git") {
+        common.parent()?.to_path_buf()
+    } else {
+        common
+    };
     Some((repo, branch.to_string()))
 }
 
@@ -274,6 +282,7 @@ fn unique_branch(repo: &Path, base: &str) -> String {
 
 pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
     // A continued fix is already in its worktree, on its branch.
+    let continued_fix = task.kind == "fix" && task.branch.is_some();
     if let (true, None, Some(repo)) = (task.kind == "fix", &task.branch, task.repo.clone()) {
         let base = format!("sleepytoken/{date}-{}", task.slug);
         let branch = unique_branch(&repo, &base);
@@ -294,10 +303,13 @@ pub fn prepare(task: &mut Task, date: &str) -> anyhow::Result<()> {
         }
     }
     std::fs::create_dir_all(&task.dir)?;
-    if task.dir.join("DONE.md").is_file()
-        && task.branch.is_none()
-        && task.dir.join("TASK.md").is_file()
-    {
+    // The last night's DONE.md is archived, so the night's own marker says whether it finished.
+    // In a continued fix it is sleepytoken's own, kept out of git by info/exclude; one the
+    // repository tracks is left alone.
+    let own_marker = task.branch.is_none()
+        || (continued_fix
+            && git(&task.dir, &["ls-files", "--error-unmatch", "DONE.md"]).is_some_and(|o| !o.ok));
+    if task.dir.join("DONE.md").is_file() && own_marker && task.dir.join("TASK.md").is_file() {
         std::fs::rename(task.dir.join("DONE.md"), task.dir.join("DONE.previous.md"))?;
     }
     if !task.dir.join("TASK.md").is_file() {
@@ -772,8 +784,12 @@ mod tests {
                 .map(|r| std::fs::canonicalize(r).unwrap()),
             Some(std::fs::canonicalize(&repo).unwrap())
         );
+        // The first night finished; continuing it archives that marker, as for a build.
+        std::fs::write(t1.dir.join("DONE.md"), "done\n").unwrap();
         // `prepare` leaves the worktree as it is instead of making a second one.
         prepare(&mut t2, "2026-12-10").unwrap();
+        assert!(!t2.dir.join("DONE.md").exists());
+        assert!(t2.dir.join("DONE.previous.md").is_file());
         assert_eq!(t2.kind, "fix");
         assert_eq!(t2.branch.as_deref(), Some(branch.as_str()));
         assert_eq!(t2.dir, t1.dir);
@@ -784,5 +800,36 @@ mod tests {
         let text = format!("continue {}", b1.dir.display());
         let b2 = pinned(&text, "", &night2, &[]);
         assert_eq!((b2.repo, b2.branch), (None, None));
+    }
+
+    #[test]
+    fn a_continued_fix_names_its_git_directory_when_it_is_kept_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("project");
+        let meta = tmp.path().join("meta").join("store");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(meta.parent().unwrap()).unwrap();
+        let sep = format!("--separate-git-dir={}", meta.display());
+        assert!(git(&repo, &["init", "-q", &sep]).is_some_and(|o| o.ok));
+        std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+        assert!(git(&repo, &["add", "-A"]).is_some_and(|o| o.ok));
+        assert!(git(&repo, &["commit", "-q", "-m", "init"]).is_some_and(|o| o.ok));
+
+        let night1 = tmp.path().join("2026-12-09");
+        let mut t1 = pinned("Fix bug", "", &night1, &[]);
+        t1.kind = "fix".into();
+        t1.repo = Some(repo.clone());
+        prepare(&mut t1, "2026-12-09").unwrap();
+
+        let text = format!("continue {}", t1.dir.display());
+        let t2 = pinned(&text, "", &tmp.path().join("2026-12-10"), &[]);
+        // Not `meta`, the git directory's parent, where no git command works.
+        let named = t2.repo.unwrap();
+        assert_eq!(
+            std::fs::canonicalize(&named).unwrap(),
+            std::fs::canonicalize(&meta).unwrap()
+        );
+        let branch = t2.branch.unwrap();
+        assert!(git(&named, &["log", "-1", &branch]).is_some_and(|o| o.ok));
     }
 }
