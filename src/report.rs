@@ -66,7 +66,7 @@ fn guess_note(line: &str) -> Option<String> {
     let value = t[6..]
         .trim_start_matches(emphasis)
         .strip_prefix(':')?
-        .trim_start_matches(|c: char| emphasis.contains(&c) || c == ' ');
+        .trim_start_matches(|c: char| emphasis.contains(&c) || c.is_whitespace());
     // The whole first word decides: `guess`, `guessed` or `none`, but not a file such as
     // `guesses.md` or `nonexistent.md`.
     let word_len = value
@@ -80,10 +80,17 @@ fn guess_note(line: &str) -> Option<String> {
     if after.starts_with(['.', '/']) && after[1..].starts_with(|c: char| c.is_alphanumeric()) {
         return None;
     }
-    let note = after
-        .trim_start_matches(emphasis)
-        .trim_start_matches([',', ':', ';', '.', '-', '\u{2013}', '\u{2014}', '(', ' '])
-        .trim_end_matches([')', ' ', '*', '_']);
+    // `_guess_notes.md_` is a file name in emphasis: the `_` after the word joins it to more
+    // of the name instead of closing the mark.
+    let unmarked = after.trim_start_matches(emphasis);
+    if unmarked.len() < after.len() && unmarked.starts_with(|c: char| c.is_alphanumeric()) {
+        return None;
+    }
+    let note = unmarked
+        .trim_start_matches(|c: char| {
+            [',', ':', ';', '.', '-', '\u{2013}', '\u{2014}', '('].contains(&c) || c.is_whitespace()
+        })
+        .trim_end_matches(|c: char| [')', '*', '_'].contains(&c) || c.is_whitespace());
     Some(note.to_string())
 }
 
@@ -412,6 +419,10 @@ mod tests {
         assert!(note("Source: nonexistent.md").is_empty());
         assert!(note("Source: guesses.md in the repo").is_empty());
         assert!(note("Source: guess/notes.md").is_empty());
+        assert!(note("Source: _guess_notes.md_").is_empty());
+        // A tab after the colon is whitespace like a space.
+        assert_eq!(note("Source:\tguess, ask which stack"), ["ask which stack"]);
+        assert_eq!(note("Source: guess,\task which stack"), ["ask which stack"]);
     }
 
     #[test]
