@@ -30,6 +30,7 @@
 - `sleepytoken init` names a notes folder once when two spellings lead to it, like `~/notes` and `~/Notes` on macOS, or a link: `# Found notes in ~/notes:`. Before, it listed `~/notes, ~/Notes`, in its output and in the comment of the starter config (#216, #241 by @qinghuanandejiangshi).
 - `run --for` takes long unit names, like `--for 2hours`, `--for 90mins` or `--for 1hour30mins`, as limit messages do: `sec`, `second`, `min`, `minute`, `hr`, `hour` and `day`, with or without an `s`. Before, only `s`, `m`, `min`, `h` and `d` were known, so `--for 2hours` was refused while `--for 90min` worked (#221, #240 by @openagents-bot).
 - `reserve_percent` under `[agents.<name>]` must be between 0 and 100, like `--reserve`: `sleepytoken run` and `sleepytoken config` fail with `[agents.codex] reserve_percent must be between 0 and 100 (got 101)`. Before, `config` showed `reserve 101%`, and at night an agent that reports its budget left was always held back for the morning, so it never ran. `save_at_percent` is checked the same way (#214, #226 by @cykaan).
+- `command = []` under a built-in agent, like `[agents.codex]`, keeps that agent's own command. Before, it replaced it with nothing: `status` showed an installed codex as `not installed`, it never ran, and `config` called it a custom command. `config` now says `empty command, the default is used`, and no longer calls an empty command of a custom agent custom.
 
 ## 1.1.0 (2026-12-14)
 
