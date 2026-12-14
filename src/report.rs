@@ -39,14 +39,23 @@ fn strip_marks(line: &str) -> String {
 }
 
 fn question_text(line: &str) -> Option<String> {
-    let t = strip_marks(line);
+    let mut t = strip_marks(line);
+    // `1. Which stack? (decides the rest)`: a note in brackets after the question mark.
+    if !t.ends_with('?')
+        && t.ends_with(')')
+        && let Some(end) = t.rfind("? (")
+    {
+        t.truncate(end + 1);
+        t = strip_marks(&t);
+    }
     if !t.ends_with('?') {
         return None;
     }
     let rest = t.strip_prefix(['Q', 'q']).unwrap_or(&t);
     let digits = rest.trim_start_matches(|c: char| c.is_ascii_digit());
     let t = if digits.len() < rest.len() {
-        digits.trim_start_matches(['.', ')', ':', ' '])
+        // `1.`, `1)`, `Q1:`, `1/`, and dashes: `### Q1 — Who is it for?`, `5 - Who pays?`.
+        digits.trim_start_matches(['.', ')', ':', '/', '-', '\u{2013}', '\u{2014}', ' '])
     } else {
         t.as_str()
     };
@@ -354,6 +363,28 @@ mod tests {
         );
         assert!(guesses("1. Who?\nSource: TASK.md, the second note\n").is_empty());
         assert_eq!(guesses("Source: guess"), vec![(None, String::new())]);
+    }
+
+    #[test]
+    fn question_numbers_with_dashes_and_notes_after_the_mark() {
+        for (line, want) in [
+            ("### Q1 \u{2014} Who is it for?", "Who is it for?"),
+            ("**Q2 \u{2013} Which language?**", "Which language?"),
+            ("#### 5 - Who pays?", "Who pays?"),
+            ("4/ Who pays?", "Who pays?"),
+            ("1. Which stack? (scope)", "Which stack?"),
+            ("**1. Which stack?** (decides the rest)", "Which stack?"),
+        ] {
+            assert_eq!(question_text(line).as_deref(), Some(want), "{line}");
+        }
+        // The guess belongs to the question it follows, not the one before it.
+        let grill = "1. Who is it for?\nYou.\nSource: notes.md\n\n**2. Which stack?** (decides the rest)\nRust.\nSource: guess, ask\n";
+        assert_eq!(guesses(grill)[0].0.as_deref(), Some("Which stack?"));
+        // An answer is still not a question.
+        assert_eq!(
+            question_text("Rust, like your other tools (see notes)."),
+            None
+        );
     }
 
     #[test]
